@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-// 常駐サービス: device_bridge_service (GoogleTest 非依存)
+// 常駐サービス (テスト対象): device_bridge_service
 // - listen_port (既定 9001): 上位 (VTS) からの要求を待ち受ける
 // - driver_host:driver_port (既定 127.0.0.1:9002): 下位ドライバへ要求を転送する
 namespace {
@@ -51,9 +51,34 @@ ServiceConfig ParseArgs(int argc, char** argv) {
   return cfg;
 }
 
-std::string ProcessCommand(const std::string& line, const ServiceConfig& cfg) {
+std::string ForwardToDriver(const ServiceConfig& cfg, const std::string& driver_cmd) {
+  int driver_fd = vts_common::ConnectTcp(cfg.driver_host, cfg.driver_port, 2);
+  vts_common::SendLine(driver_fd, driver_cmd);
+  std::string driver_reply;
+  const bool got_reply = vts_common::RecvLine(driver_fd, driver_reply, 2000);
+  vts_common::CloseFd(driver_fd);
+  return got_reply ? driver_reply : "ERR";
+}
+
+std::string ProcessCommand(const std::string& line,
+                           const ServiceConfig& cfg,
+                           int& current_speed) {
   if (line == "PING") {
     return "PONG";
+  }
+  if (line == "RESET") {
+    current_speed = 0;
+    return "OK";
+  }
+  if (line == "GET_SPEED") {
+    return "SPEED " + std::to_string(current_speed);
+  }
+  if (line == "GET_STATUS") {
+    const std::string reply = ForwardToDriver(cfg, "READ_STATUS");
+    if (reply.rfind("STATUS ", 0) == 0) {
+      return reply;
+    }
+    return "ERR DRIVER_FAILED";
   }
 
   constexpr const char* kPrefix = "SET_SPEED:";
@@ -78,15 +103,10 @@ std::string ProcessCommand(const std::string& line, const ServiceConfig& cfg) {
     return "ERR INVALID_COMMAND";
   }
 
-  int driver_fd = vts_common::ConnectTcp(cfg.driver_host, cfg.driver_port, 2);
-  vts_common::SendLine(driver_fd, "EXEC SET_SPEED " + std::to_string(speed));
-  std::string driver_reply;
-  const bool got_reply = vts_common::RecvLine(driver_fd, driver_reply, 2000);
-  vts_common::CloseFd(driver_fd);
-
-  if (!got_reply || driver_reply != "OK") {
+  if (ForwardToDriver(cfg, "EXEC SET_SPEED " + std::to_string(speed)) != "OK") {
     return "ERR DRIVER_FAILED";
   }
+  current_speed = speed;
   return "OK SET_SPEED " + std::to_string(speed);
 }
 
@@ -103,6 +123,7 @@ int main(int argc, char** argv) {
             << " driver=" << cfg.driver_host << ":" << cfg.driver_port << '\n'
             << std::flush;
 
+  int current_speed = 0;
   while (g_running) {
     pollfd pfd{};
     pfd.fd = server.fd;
@@ -118,7 +139,7 @@ int main(int argc, char** argv) {
 
     std::string line;
     while (vts_common::RecvLineInterruptible(client_fd, line, g_running)) {
-      const std::string reply = ProcessCommand(line, cfg);
+      const std::string reply = ProcessCommand(line, cfg, current_speed);
       vts_common::SendLine(client_fd, reply);
     }
 

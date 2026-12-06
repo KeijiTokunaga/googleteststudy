@@ -1,6 +1,6 @@
 # Step 0: この環境の動かし方（ステップ・バイ・ステップガイド）
 
-すべてのテスト対象が **独立した実行ファイル／サービス** として動く構成（パターン2）を、順番通りに体験できるガイドです。
+登場人物を **「VTS」「テスト対象（`device_bridge_service`）」「Mock（`mock_driver_service`）」** の 3 つに絞った構成を、順番通りに動かせるガイドです。
 
 ---
 
@@ -18,8 +18,6 @@ clang++ --version   # Linux の場合は g++ --version
 container --version
 container system start --enable-kernel-install
 ```
-- `container` が未導入の場合は `brew install container` でインストールできます（Apple Silicon + macOS 26 以降）。
-- セットアップできたら、手元に CMake や C++ コンパイラがなくても Step 10 の手順だけで動かせます。
 
 ---
 
@@ -32,77 +30,53 @@ cd googleteststudy
 
 ---
 
-## Step 3: CMake の構成
+## Step 3: ビルドする
 
 ```bash
 cmake -S . -B build
-```
-
-- 初回のみ GitHub から GoogleTest (`v1.17.0`) を自動取得します。
-
----
-
-## Step 4: 全バイナリと VTS テストをビルドする
-
-```bash
 cmake --build build -j
 ```
 
-コンパイルに成功すると、`build/` に **GoogleTest 非依存のターゲットバイナリ 4 本** と **VTS テストバイナリ群** が作られます。
-- ターゲット群: `calc_cli_app`, `account_service`, `device_bridge_service`, `mock_driver_service`
-- VTS 群: `vts01_basics` 〜 `vts05_advanced`, `vts_exercises`, `vts_exercises_solutions`
+コンパイルに成功すると、`build/` に次の実行ファイルが作られます。
+- **テスト対象 & Mock**: `device_bridge_service`, `mock_driver_service`
+- **VTS テスト群**: `vts01_basics` 〜 `vts05_advanced`, `vts_exercises`, `vts_exercises_solutions`
 
 ---
 
-## Step 5: まずはターゲットバイナリを単体で動かしてみる
-
-```bash
-./build/calc_cli_app receipt Matcha 520
-./build/calc_cli_app add 10 25
-```
-
-`Matcha: 520 yen` / `35` と出力され、GoogleTest なしの素の実行ファイルとして動くことが確認できます。
-
----
-
-## Step 6: 全 VTS テストを一括実行する（CTest）
+## Step 4: 全 VTS テストを一括実行する（CTest）
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
 
 CTest が自動で次の流れを実行します：
-1. `vts_services_setup` が `mock_driver_service` (`:9002/:9003`), `device_bridge_service` (`:9001`), `account_service` (`:9004`) をバックグラウンド起動
+1. `vts_services_setup` が `mock_driver_service` (`:9002/:9003`) と `device_bridge_service` (`:9001`) を起動
 2. Lesson 1〜5 と演習の VTS テストを実行
-3. `vts_services_cleanup` が全サービスを安全に停止
+3. `vts_services_cleanup` が 2 つのサービスを停止
 
 `100% tests passed`（未実装演習・スキップデモは `***Skipped`）になれば正常です。
 
 ---
 
-## Step 7: レッスン別に VTS を実行する
-
-`vts01_basics` は CLI バイナリを直接叩くためそのまま実行でき、`vts02`〜`vts05` はサービス起動付きヘルパー `./scripts/run_vts.sh` で単体実行できます。
+## Step 5: サービスを手で動かしながら個別のテストを試す
 
 ```bash
+# 1. サービスを起動
+./scripts/service_ctl.sh start
+
+# 2. 好きな VTS テストを実行
 ./build/vts01_basics
-./scripts/run_vts.sh vts02_fixtures
-./scripts/run_vts.sh vts03_parameterized
-./scripts/run_vts.sh vts04_service_mock
-./scripts/run_vts.sh vts05_advanced
+./build/vts04_service_mock
+
+# 3. 終わったらサービスを停止
+./scripts/service_ctl.sh stop
 ```
 
----
-
-## Step 8: わざと 1 つ失敗させてエラーの見方を体験する
-
-1. `tests/01_basics_vts_test.cpp` の `EXPECT_EQ(std::stoi(add_res.stdout_text), 5);` を一時的に `99` に変えて保存します。
-2. `cmake --build build --target vts01_basics && ./build/vts01_basics` を実行し、`Expected` と `Actual` が出つつ他のテストは続行することを確認します。
-3. 元の `5` に戻して再ビルド・再実行します。
+※ 1 コマンドで起動・実行・停止をまとめたいときは `./scripts/run_vts.sh vts04_service_mock` を使えます。
 
 ---
 
-## Step 9: ハンズオン演習に挑戦する
+## Step 6: ハンズオン演習に挑戦する
 
 1. [exercises/README.md](../exercises/README.md) を読みます。
 2. [exercises/exercises_test.cpp](../exercises/exercises_test.cpp) の `GTEST_SKIP()` を削除し、`TODO` に従って実装します。
@@ -110,27 +84,16 @@ CTest が自動で次の流れを実行します：
 
 ---
 
-## Step 10: Apple Container でも動かしてみる
+## Step 7: Apple Container でも動かしてみる
 
 ```bash
 # 1. コンテナ内でビルド & 全 VTS テスト実行
 container build --cpus 4 --memory 4g --target test -t gtest-tutorial-test .
 container run --rm gtest-tutorial-test
 
-# 2. テストに合格した本番ターゲットバイナリだけを載せた軽量イメージを作って動かす
+# 2. テスト合格済みの本番ターゲット (device_bridge_service) だけの軽量イメージを作成
 container build --cpus 4 --memory 4g -t gtest-tutorial-app .
-container run --rm gtest-tutorial-app
 
-# 3. イメージサイズを比較する
+# 3. イメージサイズを比較
 container image ls --verbose
-```
-
----
-
-## 困ったとき（クリーンビルド）
-
-```bash
-rm -rf build
-cmake -S . -B build
-cmake --build build -j
 ```

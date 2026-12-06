@@ -1,7 +1,7 @@
 [Unit]
 Description=GoogleTest Tutorial VTS Suite (Oneshot Verification)
-After=network.target mock-driver.service device-bridge.service account.service
-Requires=mock-driver.service device-bridge.service account.service
+After=network.target mock-driver.service device-bridge.service
+Requires=mock-driver.service device-bridge.service
 
 [Service]
 Type=oneshot
@@ -9,8 +9,6 @@ Environment="VTS_BRIDGE_HOST=127.0.0.1"
 Environment="VTS_BRIDGE_PORT=9001"
 Environment="VTS_DRIVER_CTRL_HOST=127.0.0.1"
 Environment="VTS_DRIVER_CTRL_PORT=9003"
-Environment="VTS_ACCOUNT_HOST=127.0.0.1"
-Environment="VTS_ACCOUNT_PORT=9004"
 Environment="VTS_REPORT_HOST=127.0.0.1"
 ExecStart=/usr/local/bin/vts04_service_mock
 StandardOutput=journal

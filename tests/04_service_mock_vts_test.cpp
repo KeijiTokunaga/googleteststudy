@@ -19,8 +19,7 @@ using vts_common::RecvLine;
 using vts_common::RequestLine;
 
 // ============================================================================
-// Lesson 4 (パターン2): 常駐サービス連携テスト
-//   VTS -> device_bridge_service (:9001) -> mock_driver_service (:9002/:9003)
+// Lesson 4: 3者連携テスト (VTS -> device_bridge_service -> mock_driver_service -> 検証用ソケット)
 // ============================================================================
 class ServiceMockVtsTest : public ::testing::Test {
  protected:
@@ -35,10 +34,11 @@ class ServiceMockVtsTest : public ::testing::Test {
     // 1. VTS 側で「検証用ソケット」を開いて待機開始
     report_server_ = CreateTcpServer(0, bind_any);
 
-    // 2. 常駐モックサービスの初期化と報告先の登録
+    // 2. 常駐サービスの初期化と報告先の登録
     ASSERT_EQ(SendDriverControl("RESET"), "OK")
         << "mock_driver_service (" << driver_ctrl_host_ << ":" << driver_ctrl_port_
         << ") に接続できません。先にサービスを起動してください。";
+    ASSERT_EQ(SendCommandToBridge("RESET"), "OK");
     ASSERT_EQ(
         SendDriverControl("SET_REPORT_TARGET " + report_host_ + " " +
                           std::to_string(report_server_.port)),
@@ -48,6 +48,7 @@ class ServiceMockVtsTest : public ::testing::Test {
   void TearDown() override {
     try {
       SendDriverControl("RESET");
+      SendCommandToBridge("RESET");
     } catch (const std::exception&) {
     }
     CloseFd(report_server_.fd);
@@ -98,7 +99,19 @@ TEST_F(ServiceMockVtsTest, VerifiesValueDeliveredToSeparateMockDriverService) {
   EXPECT_EQ(reply, "OK SET_SPEED 1500");
 }
 
-// 2. 異常系1: 制御ソケット経由でモックを失敗モードに切り替え、エラー応答を検証
+// 2. 下位モックの応答値 (STATUS) が上位へ返ることを検証
+TEST_F(ServiceMockVtsTest, ReturnsStatusFromMockDriverService) {
+  ASSERT_EQ(SendDriverControl("SET_STATUS 42"), "OK");
+
+  const std::string reply = SendCommandToBridge("GET_STATUS");
+
+  std::string reported_to_vts;
+  ASSERT_TRUE(WaitForDriverReport(reported_to_vts, 2000));
+  EXPECT_EQ(reported_to_vts, "READ_STATUS");
+  EXPECT_EQ(reply, "STATUS 42");
+}
+
+// 3. 異常系1: 制御ソケット経由でモックを失敗モードに切り替え、エラー応答を検証
 TEST_F(ServiceMockVtsTest, ReportsDriverFailureAcrossServices) {
   ASSERT_EQ(SendDriverControl("SET_MODE fail"), "OK");
 
@@ -110,7 +123,7 @@ TEST_F(ServiceMockVtsTest, ReportsDriverFailureAcrossServices) {
   EXPECT_EQ(reply, "ERR DRIVER_FAILED");
 }
 
-// 3. 異常系2: 不正コマンドのとき、下位モックサービスには何も送られない
+// 4. 異常系2: 不正コマンドのとき、下位モックサービスには何も送られない
 TEST_F(ServiceMockVtsTest, RejectsInvalidCommandWithoutNotifyingMockDriver) {
   EXPECT_EQ(SendCommandToBridge("SET_SPEED:9999"), "ERR INVALID_COMMAND");
   EXPECT_EQ(SendCommandToBridge("UNKNOWN"), "ERR INVALID_COMMAND");

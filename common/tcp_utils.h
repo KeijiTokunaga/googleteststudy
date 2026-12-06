@@ -9,16 +9,29 @@
 
 #include <csignal>
 #include <cstdint>
-#include <cstring>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 
-namespace multiprocess_demo {
+namespace vts_common {
 
 struct BoundSocket {
   int fd = -1;
   std::uint16_t port = 0;
 };
+
+inline std::string EnvOrDefault(const char* name, const std::string& fallback) {
+  const char* val = std::getenv(name);
+  return (val != nullptr && *val != '\0') ? std::string(val) : fallback;
+}
+
+inline std::uint16_t EnvOrDefaultPort(const char* name, std::uint16_t fallback) {
+  const char* val = std::getenv(name);
+  if (val == nullptr || *val == '\0') {
+    return fallback;
+  }
+  return static_cast<std::uint16_t>(std::stoi(val));
+}
 
 inline void CloseFd(int& fd) {
   if (fd >= 0) {
@@ -27,8 +40,7 @@ inline void CloseFd(int& fd) {
   }
 }
 
-inline BoundSocket CreateLoopbackServer(std::uint16_t requested_port = 0,
-                                        bool bind_any = false) {
+inline BoundSocket CreateTcpServer(std::uint16_t requested_port = 0, bool bind_any = false) {
   int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     throw std::runtime_error("Failed to create server socket");
@@ -176,4 +188,23 @@ inline bool RecvLineInterruptible(int fd,
   return false;
 }
 
-}  // namespace multiprocess_demo
+// 短命リクエスト-レスポンス用の TCP ヘルパー
+inline std::string RequestLine(const std::string& host,
+                               std::uint16_t port,
+                               const std::string& command) {
+  int fd = ConnectTcp(host, port, 2);
+  if (!SendLine(fd, command)) {
+    CloseFd(fd);
+    throw std::runtime_error("Failed to send command: " + command);
+  }
+  std::string reply;
+  const bool ok = RecvLine(fd, reply, 2000);
+  CloseFd(fd);
+  if (!ok) {
+    throw std::runtime_error("Timed out waiting for reply from " + host + ":" +
+                             std::to_string(port));
+  }
+  return reply;
+}
+
+}  // namespace vts_common

@@ -1,65 +1,75 @@
-#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <memory>
-#include <stdexcept>
+#include <poll.h>
+
+#include <cstdint>
 #include <string>
 
-#include "bank_account.h"
-#include "calculator.h"
-#include "order_service.h"
-#include "validator.h"
+#include "cli_utils.h"
+#include "tcp_utils.h"
 
 namespace {
 
-using ::testing::ElementsAre;
-using ::testing::HasSubstr;
-using ::testing::InSequence;
-using ::testing::Return;
-
-using tutorial::BankAccount;
-using tutorial::Calculator;
-using tutorial::Notifier;
-using tutorial::Order;
-using tutorial::OrderService;
-using tutorial::PaymentGateway;
+using vts_common::BoundSocket;
+using vts_common::CliResult;
+using vts_common::CloseFd;
+using vts_common::CreateTcpServer;
+using vts_common::EnvOrDefault;
+using vts_common::EnvOrDefaultPort;
+using vts_common::RecvLine;
+using vts_common::RequestLine;
+using vts_common::RunCliBinary;
 
 // ============================================================================
-// Exercise 1 (Lesson 1): アサーションの基礎
+// Exercise 1 (Lesson 1): 独立 CLI バイナリのアサーション
 // ============================================================================
 // TODO:
 // 1. GTEST_SKIP() を削除する
-// 2. Calculator::CircleArea(3.0) が約 28.27433 (誤差 1e-4 以内) であることを検証する
-// 3. Calculator::Divide(5.0, 0.0) が std::invalid_argument を投げることを検証する
-// 4. Calculator::FilterEven({-2, -1, 0, 1, 2}) が {-2, 0, 2} であることを検証する
-TEST(Exercise1BasicsTest, VerifiesCalculatorBehavior) {
+// 2. RunCliBinary(CALC_CLI_BIN, {"circle_area", "3"}) の exit_code が 0 で、
+//    出力が約 28.27433 (誤差 1e-4 以内) であることを検証する
+// 3. RunCliBinary(CALC_CLI_BIN, {"divide", "5", "0"}) の exit_code が 0 以外であることを検証する
+TEST(Exercise1BasicsVtsTest, VerifiesCalcCliBehavior) {
   GTEST_SKIP() << "TODO: Exercise 1 を実装してください";
 }
 
 // ============================================================================
-// Exercise 2 (Lesson 2): テストフィクスチャ (TEST_F)
+// Exercise 2 (Lesson 2): account_service へのテストフィクスチャ (TEST_F)
 // ============================================================================
 // TODO:
-// 1. SetUp() で sender_(残高 1000) と receiver_(残高 200) を初期化する
-// 2. 以下の 2 つの TEST_F から GTEST_SKIP() を削除して検証を実装する
-//    - 同一口座への送金 (sender_->TransferTo(*sender_, 100)) が std::invalid_argument を投げること
-//    - 凍結済み口座への送金が std::runtime_error を投げ、送金元残高が 1000 のまま変わらないこと
-class Exercise2BankAccountTest : public ::testing::Test {
+// 1. 以下の 2 つの TEST_F から GTEST_SKIP() を削除して検証を実装する
+//    - 同一口座への送金 ("TRANSFER Sender Sender 100") が "ERR INVALID_ARGUMENTS" になること
+//    - 凍結済み口座への送金 ("FREEZE Receiver" 後に "TRANSFER Sender Receiver 300") が
+//      "ERR ACCOUNT_FROZEN" になり、"BALANCE Sender" が "BALANCE 1000" のまま変わらないこと
+class Exercise2AccountServiceTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    sender_ = std::make_unique<BankAccount>("Sender", 1000);
-    receiver_ = std::make_unique<BankAccount>("Receiver", 200);
+    host_ = EnvOrDefault("VTS_ACCOUNT_HOST", "127.0.0.1");
+    port_ = EnvOrDefaultPort("VTS_ACCOUNT_PORT", 9004);
+    ASSERT_EQ(RequestLine(host_, port_, "RESET"), "OK");
+    ASSERT_EQ(RequestLine(host_, port_, "CREATE Sender 1000"), "OK");
+    ASSERT_EQ(RequestLine(host_, port_, "CREATE Receiver 200"), "OK");
   }
 
-  std::unique_ptr<BankAccount> sender_;
-  std::unique_ptr<BankAccount> receiver_;
+  void TearDown() override {
+    try {
+      RequestLine(host_, port_, "RESET");
+    } catch (...) {
+    }
+  }
+
+  std::string Send(const std::string& cmd) const {
+    return RequestLine(host_, port_, cmd);
+  }
+
+  std::string host_;
+  std::uint16_t port_ = 9004;
 };
 
-TEST_F(Exercise2BankAccountTest, RejectsSelfTransfer) {
+TEST_F(Exercise2AccountServiceTest, RejectsSelfTransfer) {
   GTEST_SKIP() << "TODO: Exercise 2-1 を実装してください";
 }
 
-TEST_F(Exercise2BankAccountTest, DoesNotDeductWhenDestinationIsFrozen) {
+TEST_F(Exercise2AccountServiceTest, DoesNotDeductWhenDestinationIsFrozen) {
   GTEST_SKIP() << "TODO: Exercise 2-2 を実装してください";
 }
 
@@ -67,39 +77,31 @@ TEST_F(Exercise2BankAccountTest, DoesNotDeductWhenDestinationIsFrozen) {
 // Exercise 3 (Lesson 3): 値パラメータ化テスト (TEST_P)
 // ============================================================================
 // TODO:
-// 1. GTEST_SKIP() を削除し、tutorial::IsStrongPassword(GetParam()) が true になることを検証する
-// 2. INSTANTIATE_TEST_SUITE_P に強いパスワードの例を 3 つ以上追加してみる
-class Exercise3StrongPasswordTest : public ::testing::TestWithParam<std::string> {};
+// 1. GTEST_SKIP() を削除し、calc_cli_app の strong_password が "STRONG" を返すことを検証する
+// 2. INSTANTIATE_TEST_SUITE_P に強いパスワードの例を 1 つ追加してみる
+class Exercise3StrongPasswordVtsTest : public ::testing::TestWithParam<std::string> {};
 
-TEST_P(Exercise3StrongPasswordTest, AcceptsStrongPassword) {
+TEST_P(Exercise3StrongPasswordVtsTest, AcceptsStrongPassword) {
   GTEST_SKIP() << "TODO: Exercise 3 を実装してください";
 }
 
 INSTANTIATE_TEST_SUITE_P(
     ValidPasswords,
-    Exercise3StrongPasswordTest,
+    Exercise3StrongPasswordVtsTest,
     ::testing::Values("Abcdef12", "Passw0rd!", "Z9aBcDeF"));
 
 // ============================================================================
-// Exercise 4 (Lesson 4): GoogleMock による振る舞い検証
+// Exercise 4 (Lesson 4): サービス連携 & 検証用ソケットでの受信確認
 // ============================================================================
-class MockPaymentGateway : public PaymentGateway {
- public:
-  MOCK_METHOD(bool, Charge, (const std::string& user_id, int amount), (override));
-};
-
-class MockNotifier : public Notifier {
- public:
-  MOCK_METHOD(void, Send, (const std::string& user_id, const std::string& message), (override));
-};
-
 // TODO:
 // 1. GTEST_SKIP() を削除する
-// 2. PlaceBulkOrders で 2 件の注文を処理するとき:
-//    - 1件目 ("ORD-1", "u1", 500) は決済失敗 (Return(false)) -> "failed" を含む通知
-//    - 2件目 ("ORD-2", "u2", 800) は決済成功 (Return(true))  -> "confirmed" を含む通知
-//    となることを InSequence で順序含めて検証し、戻り値が 1 であることを確認する
-TEST(Exercise4MockTest, VerifiesBulkOrderNotificationsInOrder) {
+// 2. VTS で report_server_ を開き、mock_driver_service (:9003) へ
+//    "RESET" と "SET_REPORT_TARGET 127.0.0.1 <port>" を送る
+// 3. device_bridge_service (:9001) へ "SET_SPEED:2400" を送り、
+//    - 応答が "OK SET_SPEED 2400" であること
+//    - report_server_ に "EXEC SET_SPEED 2400" が届くこと
+//    を検証する
+TEST(Exercise4ServiceMockVtsTest, CapturesDriverReportFromBridgeService) {
   GTEST_SKIP() << "TODO: Exercise 4 を実装してください";
 }
 

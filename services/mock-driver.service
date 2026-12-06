@@ -6,7 +6,7 @@ After=network.target
 Type=simple
 Environment="MOCK_DRIVER_PORT=9002"
 Environment="MOCK_CONTROL_PORT=9003"
-ExecStart=/usr/local/bin/mock_driver_app --driver-port ${MOCK_DRIVER_PORT} --control-port ${MOCK_CONTROL_PORT}
+ExecStart=/usr/local/bin/mock_driver_service --driver-port ${MOCK_DRIVER_PORT} --control-port ${MOCK_CONTROL_PORT}
 Restart=on-failure
 RestartSec=2
 

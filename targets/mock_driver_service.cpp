@@ -2,12 +2,11 @@
 
 #include <csignal>
 #include <cstdint>
-#include <cstdlib>
 #include <iostream>
 #include <string>
 
-// 常駐サービス (プロセス3): mock_driver_app
-// - driver_port  (既定 9002): target_app_proc からのドライバ要求を待ち受ける
+// 常駐モックサービス: mock_driver_service (GoogleTest 非依存)
+// - driver_port  (既定 9002): device_bridge_service からのドライバ要求を待ち受ける
 // - control_port (既定 9003): VTS からの状態制御 (RESET / SET_MODE / SET_REPORT_TARGET) を受ける
 namespace {
 
@@ -20,14 +19,6 @@ void HandleSignal(int /*sig*/) {
   g_running = 0;
 }
 
-std::uint16_t EnvOrDefaultPort(const char* name, std::uint16_t fallback) {
-  const char* val = std::getenv(name);
-  if (val == nullptr || *val == '\0') {
-    return fallback;
-  }
-  return static_cast<std::uint16_t>(std::stoi(val));
-}
-
 struct ServiceConfig {
   std::uint16_t driver_port = kDefaultDriverPort;
   std::uint16_t control_port = kDefaultControlPort;
@@ -36,8 +27,8 @@ struct ServiceConfig {
 
 ServiceConfig ParseArgs(int argc, char** argv) {
   ServiceConfig cfg;
-  cfg.driver_port = EnvOrDefaultPort("MOCK_DRIVER_PORT", kDefaultDriverPort);
-  cfg.control_port = EnvOrDefaultPort("MOCK_CONTROL_PORT", kDefaultControlPort);
+  cfg.driver_port = vts_common::EnvOrDefaultPort("MOCK_DRIVER_PORT", kDefaultDriverPort);
+  cfg.control_port = vts_common::EnvOrDefaultPort("MOCK_CONTROL_PORT", kDefaultControlPort);
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -92,31 +83,31 @@ std::string HandleControlCommand(const std::string& cmd, MockState& state) {
 
 void HandleDriverConnection(int client_fd, const MockState& state) {
   std::string cmd;
-  while (multiprocess_demo::RecvLineInterruptible(client_fd, cmd, g_running)) {
+  while (vts_common::RecvLineInterruptible(client_fd, cmd, g_running)) {
     // 検証用ソケットが登録されていれば、受け取ったコマンドを VTS へ報告する
     if (state.report_port != 0) {
       try {
-        int report_fd = multiprocess_demo::ConnectTcp(state.report_host, state.report_port, 1);
-        multiprocess_demo::SendLine(report_fd, cmd);
-        multiprocess_demo::CloseFd(report_fd);
+        int report_fd = vts_common::ConnectTcp(state.report_host, state.report_port, 1);
+        vts_common::SendLine(report_fd, cmd);
+        vts_common::CloseFd(report_fd);
       } catch (const std::exception&) {
         // 報告先が閉じている場合は処理を継続する
       }
     }
 
     if (state.driver_mode == "fail") {
-      multiprocess_demo::SendLine(client_fd, "ERR");
+      vts_common::SendLine(client_fd, "ERR");
     } else {
-      multiprocess_demo::SendLine(client_fd, "OK");
+      vts_common::SendLine(client_fd, "OK");
     }
   }
 }
 
 void HandleControlConnection(int client_fd, MockState& state) {
   std::string cmd;
-  while (multiprocess_demo::RecvLineInterruptible(client_fd, cmd, g_running)) {
+  while (vts_common::RecvLineInterruptible(client_fd, cmd, g_running)) {
     const std::string reply = HandleControlCommand(cmd, state);
-    multiprocess_demo::SendLine(client_fd, reply);
+    vts_common::SendLine(client_fd, reply);
   }
 }
 
@@ -127,10 +118,10 @@ int main(int argc, char** argv) {
   std::signal(SIGINT, HandleSignal);
 
   const ServiceConfig cfg = ParseArgs(argc, argv);
-  auto driver_server = multiprocess_demo::CreateLoopbackServer(cfg.driver_port, cfg.bind_any);
-  auto control_server = multiprocess_demo::CreateLoopbackServer(cfg.control_port, cfg.bind_any);
+  auto driver_server = vts_common::CreateTcpServer(cfg.driver_port, cfg.bind_any);
+  auto control_server = vts_common::CreateTcpServer(cfg.control_port, cfg.bind_any);
 
-  std::cout << "mock_driver_app listening: driver_port=" << driver_server.port
+  std::cout << "mock_driver_service listening: driver_port=" << driver_server.port
             << " control_port=" << control_server.port << '\n'
             << std::flush;
 
@@ -150,7 +141,7 @@ int main(int argc, char** argv) {
       int ctrl_fd = ::accept(control_server.fd, nullptr, nullptr);
       if (ctrl_fd >= 0) {
         HandleControlConnection(ctrl_fd, state);
-        multiprocess_demo::CloseFd(ctrl_fd);
+        vts_common::CloseFd(ctrl_fd);
       }
     }
 
@@ -158,12 +149,12 @@ int main(int argc, char** argv) {
       int drv_fd = ::accept(driver_server.fd, nullptr, nullptr);
       if (drv_fd >= 0) {
         HandleDriverConnection(drv_fd, state);
-        multiprocess_demo::CloseFd(drv_fd);
+        vts_common::CloseFd(drv_fd);
       }
     }
   }
 
-  multiprocess_demo::CloseFd(control_server.fd);
-  multiprocess_demo::CloseFd(driver_server.fd);
+  vts_common::CloseFd(control_server.fd);
+  vts_common::CloseFd(driver_server.fd);
   return 0;
 }

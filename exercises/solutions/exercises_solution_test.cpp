@@ -1,111 +1,126 @@
-#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <memory>
-#include <stdexcept>
+#include <poll.h>
+
+#include <cstdint>
 #include <string>
 
-#include "bank_account.h"
-#include "calculator.h"
-#include "order_service.h"
-#include "validator.h"
+#include "cli_utils.h"
+#include "tcp_utils.h"
 
 namespace {
 
-using ::testing::ElementsAre;
-using ::testing::HasSubstr;
-using ::testing::InSequence;
-using ::testing::Return;
-
-using tutorial::BankAccount;
-using tutorial::Calculator;
-using tutorial::IsStrongPassword;
-using tutorial::Notifier;
-using tutorial::OrderService;
-using tutorial::PaymentGateway;
+using vts_common::BoundSocket;
+using vts_common::CliResult;
+using vts_common::CloseFd;
+using vts_common::CreateTcpServer;
+using vts_common::EnvOrDefault;
+using vts_common::EnvOrDefaultPort;
+using vts_common::RecvLine;
+using vts_common::RequestLine;
+using vts_common::RunCliBinary;
 
 // ============================================================================
 // Exercise 1 解答例
 // ============================================================================
-TEST(Exercise1SolutionTest, VerifiesCalculatorBehavior) {
-  EXPECT_NEAR(Calculator::CircleArea(3.0), 28.27433, 1e-4);
-  EXPECT_THROW(Calculator::Divide(5.0, 0.0), std::invalid_argument);
-  EXPECT_THAT(Calculator::FilterEven({-2, -1, 0, 1, 2}), ElementsAre(-2, 0, 2));
+TEST(Exercise1SolutionVtsTest, VerifiesCalcCliBehavior) {
+  const CliResult area_res = RunCliBinary(CALC_CLI_BIN, {"circle_area", "3"});
+  ASSERT_EQ(area_res.exit_code, 0);
+  EXPECT_NEAR(std::stod(area_res.stdout_text), 28.27433, 1e-4);
+
+  const CliResult div_zero = RunCliBinary(CALC_CLI_BIN, {"divide", "5", "0"});
+  EXPECT_NE(div_zero.exit_code, 0);
 }
 
 // ============================================================================
 // Exercise 2 解答例
 // ============================================================================
-class Exercise2SolutionBankAccountTest : public ::testing::Test {
+class Exercise2SolutionAccountServiceTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    sender_ = std::make_unique<BankAccount>("Sender", 1000);
-    receiver_ = std::make_unique<BankAccount>("Receiver", 200);
+    host_ = EnvOrDefault("VTS_ACCOUNT_HOST", "127.0.0.1");
+    port_ = EnvOrDefaultPort("VTS_ACCOUNT_PORT", 9004);
+    ASSERT_EQ(RequestLine(host_, port_, "RESET"), "OK");
+    ASSERT_EQ(RequestLine(host_, port_, "CREATE Sender 1000"), "OK");
+    ASSERT_EQ(RequestLine(host_, port_, "CREATE Receiver 200"), "OK");
   }
 
-  std::unique_ptr<BankAccount> sender_;
-  std::unique_ptr<BankAccount> receiver_;
+  void TearDown() override {
+    try {
+      RequestLine(host_, port_, "RESET");
+    } catch (...) {
+    }
+  }
+
+  std::string Send(const std::string& cmd) const {
+    return RequestLine(host_, port_, cmd);
+  }
+
+  std::string host_;
+  std::uint16_t port_ = 9004;
 };
 
-TEST_F(Exercise2SolutionBankAccountTest, RejectsSelfTransfer) {
-  EXPECT_THROW(sender_->TransferTo(*sender_, 100), std::invalid_argument);
-  EXPECT_EQ(sender_->Balance(), 1000);
+TEST_F(Exercise2SolutionAccountServiceTest, RejectsSelfTransfer) {
+  EXPECT_EQ(Send("TRANSFER Sender Sender 100"), "ERR INVALID_ARGUMENTS");
+  EXPECT_EQ(Send("BALANCE Sender"), "BALANCE 1000");
 }
 
-TEST_F(Exercise2SolutionBankAccountTest, DoesNotDeductWhenDestinationIsFrozen) {
-  receiver_->Freeze();
-
-  EXPECT_THROW(sender_->TransferTo(*receiver_, 300), std::runtime_error);
-  EXPECT_EQ(sender_->Balance(), 1000);
-  EXPECT_EQ(receiver_->Balance(), 200);
+TEST_F(Exercise2SolutionAccountServiceTest, DoesNotDeductWhenDestinationIsFrozen) {
+  EXPECT_EQ(Send("FREEZE Receiver"), "OK");
+  EXPECT_EQ(Send("TRANSFER Sender Receiver 300"), "ERR ACCOUNT_FROZEN");
+  EXPECT_EQ(Send("BALANCE Sender"), "BALANCE 1000");
+  EXPECT_EQ(Send("BALANCE Receiver"), "BALANCE 200");
 }
 
 // ============================================================================
 // Exercise 3 解答例
 // ============================================================================
-class Exercise3SolutionStrongPasswordTest : public ::testing::TestWithParam<std::string> {};
+class Exercise3SolutionStrongPasswordVtsTest : public ::testing::TestWithParam<std::string> {};
 
-TEST_P(Exercise3SolutionStrongPasswordTest, AcceptsStrongPassword) {
-  EXPECT_TRUE(IsStrongPassword(GetParam()));
+TEST_P(Exercise3SolutionStrongPasswordVtsTest, AcceptsStrongPassword) {
+  const CliResult res = RunCliBinary(CALC_CLI_BIN, {"strong_password", GetParam()});
+  ASSERT_EQ(res.exit_code, 0);
+  EXPECT_EQ(res.stdout_text, "STRONG");
 }
 
 INSTANTIATE_TEST_SUITE_P(
     ValidPasswords,
-    Exercise3SolutionStrongPasswordTest,
+    Exercise3SolutionStrongPasswordVtsTest,
     ::testing::Values("Abcdef12", "Passw0rd!", "Z9aBcDeF", "LongSecure2026"));
 
 // ============================================================================
 // Exercise 4 解答例
 // ============================================================================
-class MockPaymentGateway : public PaymentGateway {
- public:
-  MOCK_METHOD(bool, Charge, (const std::string& user_id, int amount), (override));
-};
+TEST(Exercise4SolutionServiceMockVtsTest, CapturesDriverReportFromBridgeService) {
+  const std::string bridge_host = EnvOrDefault("VTS_BRIDGE_HOST", "127.0.0.1");
+  const auto bridge_port = EnvOrDefaultPort("VTS_BRIDGE_PORT", 9001);
+  const std::string ctrl_host = EnvOrDefault("VTS_DRIVER_CTRL_HOST", "127.0.0.1");
+  const auto ctrl_port = EnvOrDefaultPort("VTS_DRIVER_CTRL_PORT", 9003);
+  const std::string report_host = EnvOrDefault("VTS_REPORT_HOST", "127.0.0.1");
 
-class MockNotifier : public Notifier {
- public:
-  MOCK_METHOD(void, Send, (const std::string& user_id, const std::string& message), (override));
-};
+  BoundSocket report_server = CreateTcpServer(0, report_host != "127.0.0.1");
+  ASSERT_EQ(RequestLine(ctrl_host, ctrl_port, "RESET"), "OK");
+  ASSERT_EQ(
+      RequestLine(ctrl_host, ctrl_port,
+                  "SET_REPORT_TARGET " + report_host + " " + std::to_string(report_server.port)),
+      "OK");
 
-TEST(Exercise4SolutionMockTest, VerifiesBulkOrderNotificationsInOrder) {
-  MockPaymentGateway payment;
-  MockNotifier notifier;
-  OrderService service(payment, notifier);
+  EXPECT_EQ(RequestLine(bridge_host, bridge_port, "SET_SPEED:2400"), "OK SET_SPEED 2400");
 
-  {
-    InSequence seq;
-    EXPECT_CALL(payment, Charge("u1", 500)).WillOnce(Return(false));
-    EXPECT_CALL(notifier, Send("u1", HasSubstr("failed")));
-    EXPECT_CALL(payment, Charge("u2", 800)).WillOnce(Return(true));
-    EXPECT_CALL(notifier, Send("u2", HasSubstr("confirmed")));
-  }
+  pollfd pfd{};
+  pfd.fd = report_server.fd;
+  pfd.events = POLLIN;
+  ASSERT_GT(::poll(&pfd, 1, 2000), 0);
 
-  const int succeeded = service.PlaceBulkOrders({
-      {"ORD-1", "u1", 500},
-      {"ORD-2", "u2", 800},
-  });
+  int report_fd = ::accept(report_server.fd, nullptr, nullptr);
+  ASSERT_GE(report_fd, 0);
+  std::string reported;
+  ASSERT_TRUE(RecvLine(report_fd, reported, 2000));
+  CloseFd(report_fd);
+  CloseFd(report_server.fd);
 
-  EXPECT_EQ(succeeded, 1);
+  EXPECT_EQ(reported, "EXEC SET_SPEED 2400");
+  RequestLine(ctrl_host, ctrl_port, "RESET");
 }
 
 }  // namespace

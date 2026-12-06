@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # systemd がない環境 (macOS / 軽量コンテナ / CTest) で
-# mock_driver_app と target_app_proc を常駐サービスとして起動・停止するヘルパー
+# 全ターゲットサービス (mock_driver_service, device_bridge_service, account_service)
+# を常駐起動・停止するヘルパー
 
 ACTION="${1:-}"
 BUILD_DIR="${2:-build}"
@@ -10,7 +11,8 @@ PID_FILE="${BUILD_DIR}/vts_services.pid"
 
 DRIVER_PORT="${MOCK_DRIVER_PORT:-9002}"
 CONTROL_PORT="${MOCK_CONTROL_PORT:-9003}"
-TARGET_PORT="${TARGET_LISTEN_PORT:-9001}"
+BRIDGE_PORT="${BRIDGE_LISTEN_PORT:-9001}"
+ACCOUNT_PORT="${ACCOUNT_LISTEN_PORT:-9004}"
 
 wait_tcp() {
   local host="$1"
@@ -43,31 +45,34 @@ case "${ACTION}" in
     stop_services
     mkdir -p "${BUILD_DIR}"
 
-    "${BUILD_DIR}/mock_driver_app" \
+    "${BUILD_DIR}/mock_driver_service" \
       --driver-port "${DRIVER_PORT}" \
       --control-port "${CONTROL_PORT}" \
-      >"${BUILD_DIR}/mock_driver_app.log" 2>&1 &
+      >"${BUILD_DIR}/mock_driver_service.log" 2>&1 &
     MOCK_PID=$!
-
     wait_tcp 127.0.0.1 "${CONTROL_PORT}"
     wait_tcp 127.0.0.1 "${DRIVER_PORT}"
 
-    "${BUILD_DIR}/target_app_proc" \
-      --listen-port "${TARGET_PORT}" \
+    "${BUILD_DIR}/device_bridge_service" \
+      --listen-port "${BRIDGE_PORT}" \
       --driver-host 127.0.0.1 \
       --driver-port "${DRIVER_PORT}" \
-      >"${BUILD_DIR}/target_app_proc.log" 2>&1 &
-    TARGET_PID=$!
+      >"${BUILD_DIR}/device_bridge_service.log" 2>&1 &
+    BRIDGE_PID=$!
+    wait_tcp 127.0.0.1 "${BRIDGE_PORT}"
 
-    wait_tcp 127.0.0.1 "${TARGET_PORT}"
+    "${BUILD_DIR}/account_service" \
+      --listen-port "${ACCOUNT_PORT}" \
+      >"${BUILD_DIR}/account_service.log" 2>&1 &
+    ACCOUNT_PID=$!
+    wait_tcp 127.0.0.1 "${ACCOUNT_PORT}"
 
-    # 停止時は target -> mock の順に止まるよう先に TARGET_PID を記録
-    printf "%s\n%s\n" "${TARGET_PID}" "${MOCK_PID}" > "${PID_FILE}"
-    echo "Started services: target_app_proc=${TARGET_PID} (:${TARGET_PORT}), mock_driver_app=${MOCK_PID} (:${DRIVER_PORT}/:${CONTROL_PORT})"
+    printf "%s\n%s\n%s\n" "${ACCOUNT_PID}" "${BRIDGE_PID}" "${MOCK_PID}" > "${PID_FILE}"
+    echo "Started services: account=${ACCOUNT_PID} (:${ACCOUNT_PORT}), bridge=${BRIDGE_PID} (:${BRIDGE_PORT}), mock_driver=${MOCK_PID} (:${DRIVER_PORT}/:${CONTROL_PORT})"
     ;;
   stop)
     stop_services
-    echo "Stopped services."
+    echo "Stopped all services."
     ;;
   *)
     echo "Usage: $0 {start|stop} [build_dir]" >&2

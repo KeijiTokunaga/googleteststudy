@@ -11,6 +11,7 @@ FetchContent_Declare(
   googletest
   GIT_REPOSITORY https://github.com/google/googletest.git
   GIT_TAG        v1.17.0
+  GIT_SHALLOW    TRUE
 )
 # Windows (MSVC) でのランタイムライブラリ衝突を防ぐ推奨設定
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
@@ -28,6 +29,15 @@ if(MSVC)
   target_compile_options(tutorial_lib PRIVATE /W4)
 else()
   target_compile_options(tutorial_lib PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# 本番アプリ (GoogleTest には依存しない)
+add_executable(tutorial_app app/main.cpp)
+target_link_libraries(tutorial_app PRIVATE tutorial_lib)
+if(MSVC)
+  target_compile_options(tutorial_app PRIVATE /W4)
+else()
+  target_compile_options(tutorial_app PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # CTest と GoogleTest の連携を有効化

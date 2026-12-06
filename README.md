@@ -42,6 +42,7 @@ ctest --test-dir build --output-on-failure
 | 3 | パラメータ化テスト & 型テスト (`TEST_P`, `TYPED_TEST`) | [docs/03_parameterized_and_typed.md](docs/03_parameterized_and_typed.md) | [tests/03_parameterized_and_typed_test.cpp](tests/03_parameterized_and_typed_test.cpp) | [src/validator.h](src/validator.h), [src/ring_buffer.h](src/ring_buffer.h) |
 | 4 | GoogleMock (`MOCK_METHOD`, `EXPECT_CALL`, Matchers, Actions) | [docs/04_mocking_gmock.md](docs/04_mocking_gmock.md) | [tests/04_mocking_gmock_test.cpp](tests/04_mocking_gmock_test.cpp) | [src/order_service.h](src/order_service.h) |
 | 5 | 実践テクニック (カスタムマッチャー, `SCOPED_TRACE`, Death Test, CLI) | [docs/05_advanced_techniques.md](docs/05_advanced_techniques.md) | [tests/05_advanced_techniques_test.cpp](tests/05_advanced_techniques_test.cpp) | [src/calculator.h](src/calculator.h) |
+| 6 | Docker 連携 (マルチステージビルドでテスト合格品のみ製品化) | [docs/06_docker_integration.md](docs/06_docker_integration.md) | [Dockerfile](Dockerfile) | [app/main.cpp](app/main.cpp) |
 | 演習 | ハンズオン演習 & 解答例 | [exercises/README.md](exercises/README.md) | [exercises/exercises_test.cpp](exercises/exercises_test.cpp) | 全体 |
 
 ## よく使う実行オプション (チートシート)

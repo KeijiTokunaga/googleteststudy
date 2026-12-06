@@ -5,71 +5,64 @@
 #include <cstdint>
 #include <string>
 
-#include "cli_utils.h"
 #include "tcp_utils.h"
 
 namespace {
 
 using vts_common::BoundSocket;
-using vts_common::CliResult;
 using vts_common::CloseFd;
 using vts_common::CreateTcpServer;
 using vts_common::EnvOrDefault;
 using vts_common::EnvOrDefaultPort;
 using vts_common::RecvLine;
 using vts_common::RequestLine;
-using vts_common::RunCliBinary;
 
 // ============================================================================
-// Exercise 1 (Lesson 1): 独立 CLI バイナリのアサーション
+// Exercise 1 (Lesson 1): device_bridge_service への基本アサーション
 // ============================================================================
 // TODO:
 // 1. GTEST_SKIP() を削除する
-// 2. RunCliBinary(CALC_CLI_BIN, {"circle_area", "3"}) の exit_code が 0 で、
-//    出力が約 28.27433 (誤差 1e-4 以内) であることを検証する
-// 3. RunCliBinary(CALC_CLI_BIN, {"divide", "5", "0"}) の exit_code が 0 以外であることを検証する
-TEST(Exercise1BasicsVtsTest, VerifiesCalcCliBehavior) {
+// 2. RequestLine(host, port, "PING") が "PONG" であることを検証する
+// 3. RequestLine(host, port, "SET_SPEED:400") が "OK SET_SPEED 400" であることを検証する
+// 4. RequestLine(host, port, "SET_SPEED:-5") が "ERR INVALID_COMMAND" であることを検証する
+TEST(Exercise1BridgeBasicsTest, VerifiesBasicResponses) {
   GTEST_SKIP() << "TODO: Exercise 1 を実装してください";
 }
 
 // ============================================================================
-// Exercise 2 (Lesson 2): account_service へのテストフィクスチャ (TEST_F)
+// Exercise 2 (Lesson 2): フィクスチャ (TEST_F) による状態初期化
 // ============================================================================
 // TODO:
 // 1. 以下の 2 つの TEST_F から GTEST_SKIP() を削除して検証を実装する
-//    - 同一口座への送金 ("TRANSFER Sender Sender 100") が "ERR INVALID_ARGUMENTS" になること
-//    - 凍結済み口座への送金 ("FREEZE Receiver" 後に "TRANSFER Sender Receiver 300") が
-//      "ERR ACCOUNT_FROZEN" になり、"BALANCE Sender" が "BALANCE 1000" のまま変わらないこと
-class Exercise2AccountServiceTest : public ::testing::Test {
+//    - 初期状態で "GET_SPEED" が "SPEED 0" を返すこと
+//    - "SET_SPEED:1800" のあと "GET_SPEED" が "SPEED 1800" になること
+class Exercise2BridgeFixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    host_ = EnvOrDefault("VTS_ACCOUNT_HOST", "127.0.0.1");
-    port_ = EnvOrDefaultPort("VTS_ACCOUNT_PORT", 9004);
-    ASSERT_EQ(RequestLine(host_, port_, "RESET"), "OK");
-    ASSERT_EQ(RequestLine(host_, port_, "CREATE Sender 1000"), "OK");
-    ASSERT_EQ(RequestLine(host_, port_, "CREATE Receiver 200"), "OK");
+    bridge_host_ = EnvOrDefault("VTS_BRIDGE_HOST", "127.0.0.1");
+    bridge_port_ = EnvOrDefaultPort("VTS_BRIDGE_PORT", 9001);
+    ctrl_host_ = EnvOrDefault("VTS_DRIVER_CTRL_HOST", "127.0.0.1");
+    ctrl_port_ = EnvOrDefaultPort("VTS_DRIVER_CTRL_PORT", 9003);
+
+    ASSERT_EQ(RequestLine(ctrl_host_, ctrl_port_, "RESET"), "OK");
+    ASSERT_EQ(RequestLine(bridge_host_, bridge_port_, "RESET"), "OK");
   }
 
-  void TearDown() override {
-    try {
-      RequestLine(host_, port_, "RESET");
-    } catch (...) {
-    }
+  std::string SendBridge(const std::string& cmd) const {
+    return RequestLine(bridge_host_, bridge_port_, cmd);
   }
 
-  std::string Send(const std::string& cmd) const {
-    return RequestLine(host_, port_, cmd);
-  }
-
-  std::string host_;
-  std::uint16_t port_ = 9004;
+  std::string bridge_host_;
+  std::uint16_t bridge_port_ = 9001;
+  std::string ctrl_host_;
+  std::uint16_t ctrl_port_ = 9003;
 };
 
-TEST_F(Exercise2AccountServiceTest, RejectsSelfTransfer) {
+TEST_F(Exercise2BridgeFixtureTest, StartsAtZeroSpeed) {
   GTEST_SKIP() << "TODO: Exercise 2-1 を実装してください";
 }
 
-TEST_F(Exercise2AccountServiceTest, DoesNotDeductWhenDestinationIsFrozen) {
+TEST_F(Exercise2BridgeFixtureTest, UpdatesSpeedTo1800) {
   GTEST_SKIP() << "TODO: Exercise 2-2 を実装してください";
 }
 
@@ -77,29 +70,30 @@ TEST_F(Exercise2AccountServiceTest, DoesNotDeductWhenDestinationIsFrozen) {
 // Exercise 3 (Lesson 3): 値パラメータ化テスト (TEST_P)
 // ============================================================================
 // TODO:
-// 1. GTEST_SKIP() を削除し、calc_cli_app の strong_password が "STRONG" を返すことを検証する
-// 2. INSTANTIATE_TEST_SUITE_P に強いパスワードの例を 1 つ追加してみる
-class Exercise3StrongPasswordVtsTest : public ::testing::TestWithParam<std::string> {};
+// 1. GTEST_SKIP() を削除し、有効な速度値 (GetParam()) に対して
+//    "OK SET_SPEED <val>" が返ることを検証する
+// 2. INSTANTIATE_TEST_SUITE_P にテストしたい速度値を 1 つ追加してみる
+class Exercise3ValidSpeedsTest : public ::testing::TestWithParam<int> {};
 
-TEST_P(Exercise3StrongPasswordVtsTest, AcceptsStrongPassword) {
+TEST_P(Exercise3ValidSpeedsTest, AcceptsValidSpeeds) {
   GTEST_SKIP() << "TODO: Exercise 3 を実装してください";
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    ValidPasswords,
-    Exercise3StrongPasswordVtsTest,
-    ::testing::Values("Abcdef12", "Passw0rd!", "Z9aBcDeF"));
+    ValidSpeeds,
+    Exercise3ValidSpeedsTest,
+    ::testing::Values(0, 500, 3000));
 
 // ============================================================================
-// Exercise 4 (Lesson 4): サービス連携 & 検証用ソケットでの受信確認
+// Exercise 4 (Lesson 4): 3者連携 & 検証用ソケットでの受信確認
 // ============================================================================
 // TODO:
 // 1. GTEST_SKIP() を削除する
-// 2. VTS で report_server_ を開き、mock_driver_service (:9003) へ
+// 2. VTS で report_server を開き、mock_driver_service (:9003) へ
 //    "RESET" と "SET_REPORT_TARGET 127.0.0.1 <port>" を送る
 // 3. device_bridge_service (:9001) へ "SET_SPEED:2400" を送り、
 //    - 応答が "OK SET_SPEED 2400" であること
-//    - report_server_ に "EXEC SET_SPEED 2400" が届くこと
+//    - report_server に "EXEC SET_SPEED 2400" が届くこと
 //    を検証する
 TEST(Exercise4ServiceMockVtsTest, CapturesDriverReportFromBridgeService) {
   GTEST_SKIP() << "TODO: Exercise 4 を実装してください";

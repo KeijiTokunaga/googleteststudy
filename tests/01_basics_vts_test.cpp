@@ -1,65 +1,57 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 
-#include "cli_utils.h"
+#include "tcp_utils.h"
 
 namespace {
 
-using vts_common::CliResult;
-using vts_common::RunCliBinary;
+using vts_common::EnvOrDefault;
+using vts_common::EnvOrDefaultPort;
+using vts_common::RequestLine;
 
 // ============================================================================
-// Lesson 1 (パターン2): 独立 CLI バイナリ (calc_cli_app) に対する基本アサーション
+// Lesson 1: 基本の TEST マクロと各種アサーション (対 device_bridge_service)
 // ============================================================================
 
-// 1. 基本の比較アサーション (EXPECT_EQ, EXPECT_NE, EXPECT_GT, EXPECT_LE)
-TEST(CalcCliBasicsVtsTest, PerformsBasicArithmeticViaCli) {
-  const CliResult add_res = RunCliBinary(CALC_CLI_BIN, {"add", "2", "3"});
-  ASSERT_EQ(add_res.exit_code, 0);
-  EXPECT_EQ(std::stoi(add_res.stdout_text), 5);
+std::string SendBridge(const std::string& command) {
+  const std::string host = EnvOrDefault("VTS_BRIDGE_HOST", "127.0.0.1");
+  const auto port = EnvOrDefaultPort("VTS_BRIDGE_PORT", 9001);
+  return RequestLine(host, port, command);
+}
 
-  const CliResult sub_res = RunCliBinary(CALC_CLI_BIN, {"subtract", "10", "3"});
-  ASSERT_EQ(sub_res.exit_code, 0);
-  EXPECT_NE(std::stoi(sub_res.stdout_text), 0);
+// 1. 基本の文字列比較と疎通確認 (EXPECT_EQ, EXPECT_NE, EXPECT_STREQ, EXPECT_STRCASEEQ)
+TEST(BridgeBasicsVtsTest, RespondsToPingAndSetSpeed) {
+  const std::string ping_reply = SendBridge("PING");
+  EXPECT_EQ(ping_reply, "PONG");
+  EXPECT_STREQ(ping_reply.c_str(), "PONG");
+  EXPECT_STRCASEEQ(ping_reply.c_str(), "pong");
 
-  const CliResult mul_res = RunCliBinary(CALC_CLI_BIN, {"multiply", "3", "4"});
-  ASSERT_EQ(mul_res.exit_code, 0);
-  EXPECT_GT(std::stoi(mul_res.stdout_text), 10);
-  EXPECT_LE(std::stoi(mul_res.stdout_text), 12);
+  const std::string speed_reply = SendBridge("SET_SPEED:1200");
+  EXPECT_EQ(speed_reply, "OK SET_SPEED 1200");
+  EXPECT_NE(speed_reply, "ERR INVALID_COMMAND");
 }
 
 // 2. ASSERT_* と EXPECT_* の使い分け
-//    まず終了コードが 0 か ASSERT_EQ で確認し、不正なら後続の std::stod を避けて即抜ける
-TEST(CalcCliBasicsVtsTest, ComparesFloatingPointResultsSafely) {
-  const CliResult div_res = RunCliBinary(CALC_CLI_BIN, {"divide", "1", "2"});
-  ASSERT_EQ(div_res.exit_code, 0) << "stderr: " << div_res.stderr_text;
-  EXPECT_DOUBLE_EQ(std::stod(div_res.stdout_text), 0.5);
+//    先頭が "SPEED " で始まるか ASSERT_EQ で確認してから数値パースへ進む
+TEST(BridgeBasicsVtsTest, AssertGuardsBeforeParsingSpeedReply) {
+  ASSERT_EQ(SendBridge("SET_SPEED:750"), "OK SET_SPEED 750");
 
-  const CliResult area_res = RunCliBinary(CALC_CLI_BIN, {"circle_area", "2"});
-  ASSERT_EQ(area_res.exit_code, 0);
-  EXPECT_NEAR(std::stod(area_res.stdout_text), 12.56637, 1e-4);
+  const std::string reply = SendBridge("GET_SPEED");
+  ASSERT_EQ(reply.rfind("SPEED ", 0), 0u) << "想定外の応答形式: " << reply;
+
+  const int actual_speed = std::stoi(reply.substr(6));
+  EXPECT_EQ(actual_speed, 750);
+  EXPECT_GT(actual_speed, 0);
+  EXPECT_LE(actual_speed, 3000);
 }
 
-// 3. 文字列の比較 (std::string と C文字列)
-TEST(CalcCliBasicsVtsTest, FormatsReceiptOutput) {
-  const CliResult res = RunCliBinary(CALC_CLI_BIN, {"receipt", "Coffee", "450"});
-  ASSERT_EQ(res.exit_code, 0);
-
-  EXPECT_EQ(res.stdout_text, "Coffee: 450 yen");
-  EXPECT_STREQ(res.stdout_text.c_str(), "Coffee: 450 yen");
-  EXPECT_STRCASEEQ(res.stdout_text.c_str(), "coffee: 450 YEN");
-}
-
-// 4. 異常終了 (非ゼロ終了コードと標準エラー出力) の検証
-TEST(CalcCliBasicsVtsTest, ReportsNonZeroExitOnInvalidInput) {
-  const CliResult div_zero = RunCliBinary(CALC_CLI_BIN, {"divide", "10", "0"});
-  EXPECT_NE(div_zero.exit_code, 0);
-  EXPECT_NE(div_zero.stderr_text.find("division by zero"), std::string::npos);
-
-  const CliResult neg_radius = RunCliBinary(CALC_CLI_BIN, {"circle_area", "-1"});
-  EXPECT_EQ(neg_radius.exit_code, 1);
-  EXPECT_FALSE(neg_radius.stderr_text.empty());
+// 3. 異常系 (範囲外・不正フォーマット) のエラー応答確認
+TEST(BridgeBasicsVtsTest, RejectsInvalidCommands) {
+  EXPECT_EQ(SendBridge("SET_SPEED:-1"), "ERR INVALID_COMMAND");
+  EXPECT_EQ(SendBridge("SET_SPEED:3001"), "ERR INVALID_COMMAND");
+  EXPECT_EQ(SendBridge("UNKNOWN"), "ERR INVALID_COMMAND");
 }
 
 }  // namespace

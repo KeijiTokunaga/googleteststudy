@@ -5,9 +5,9 @@
 #include <iostream>
 #include <string>
 
-// 常駐モックサービス: mock_driver_service (GoogleTest 非依存)
+// 常駐モックサービス: mock_driver_service
 // - driver_port  (既定 9002): device_bridge_service からのドライバ要求を待ち受ける
-// - control_port (既定 9003): VTS からの状態制御 (RESET / SET_MODE / SET_REPORT_TARGET) を受ける
+// - control_port (既定 9003): VTS からの状態制御 (RESET / SET_MODE / SET_STATUS / SET_REPORT_TARGET)
 namespace {
 
 constexpr std::uint16_t kDefaultDriverPort = 9002;
@@ -45,6 +45,7 @@ ServiceConfig ParseArgs(int argc, char** argv) {
 
 struct MockState {
   std::string driver_mode = "ok";
+  int status_value = 0;
   std::string report_host = "127.0.0.1";
   std::uint16_t report_port = 0;
 };
@@ -55,11 +56,17 @@ std::string HandleControlCommand(const std::string& cmd, MockState& state) {
   }
   if (cmd == "RESET") {
     state.driver_mode = "ok";
+    state.status_value = 0;
     state.report_port = 0;
     return "OK";
   }
   if (cmd == "SET_MODE ok" || cmd == "SET_MODE fail") {
     state.driver_mode = cmd.substr(9);
+    return "OK";
+  }
+  constexpr const char* kStatusPrefix = "SET_STATUS ";
+  if (cmd.rfind(kStatusPrefix, 0) == 0) {
+    state.status_value = std::stoi(cmd.substr(11));
     return "OK";
   }
   constexpr const char* kReportPrefix = "SET_REPORT_PORT ";
@@ -84,19 +91,19 @@ std::string HandleControlCommand(const std::string& cmd, MockState& state) {
 void HandleDriverConnection(int client_fd, const MockState& state) {
   std::string cmd;
   while (vts_common::RecvLineInterruptible(client_fd, cmd, g_running)) {
-    // 検証用ソケットが登録されていれば、受け取ったコマンドを VTS へ報告する
     if (state.report_port != 0) {
       try {
         int report_fd = vts_common::ConnectTcp(state.report_host, state.report_port, 1);
         vts_common::SendLine(report_fd, cmd);
         vts_common::CloseFd(report_fd);
       } catch (const std::exception&) {
-        // 報告先が閉じている場合は処理を継続する
       }
     }
 
     if (state.driver_mode == "fail") {
       vts_common::SendLine(client_fd, "ERR");
+    } else if (cmd == "READ_STATUS") {
+      vts_common::SendLine(client_fd, "STATUS " + std::to_string(state.status_value));
     } else {
       vts_common::SendLine(client_fd, "OK");
     }

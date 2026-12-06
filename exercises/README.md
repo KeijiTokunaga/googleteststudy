@@ -1,6 +1,6 @@
-# ハンズオン演習 (Exercises - パターン2)
+# ハンズオン演習 (Exercises - VTS × テスト対象 × Mock)
 
-このディレクトリでは、Lesson 1〜4 で学んだ「独立実行ファイル・常駐サービスに対する VTS テスト」を自分の手で書いて定着させる演習を用意しています。
+このディレクトリでは、**VTS → `device_bridge_service` → `mock_driver_service`** の 3 者構成を使って、Lesson 1〜4 で学んだ内容を自分の手で書いて定着させる演習を用意しています。
 
 ## 進め方
 
@@ -19,7 +19,7 @@ cmake --build build --target vts_exercises
 
 | # | 対応レッスン | テーマ |
 |---|---|---|
-| Exercise 1 | Lesson 1 | `calc_cli_app` の浮動小数点・異常終了検証 |
-| Exercise 2 | Lesson 2 | `account_service` に対するフィクスチャ (`TEST_F`) による異常系検証 |
-| Exercise 3 | Lesson 3 | `calc_cli_app strong_password` の値パラメータ化テスト (`TEST_P`) |
-| Exercise 4 | Lesson 4 | `device_bridge_service` × `mock_driver_service` の検証用ソケット確認 |
+| Exercise 1 | Lesson 1 | `device_bridge_service` の基本応答 (`PING` / `SET_SPEED` / 不正コマンド) |
+| Exercise 2 | Lesson 2 | `TEST_F` による `device_bridge_service` の速度状態リセットと保持 |
+| Exercise 3 | Lesson 3 | `TEST_P` による有効な速度コマンドのパラメータ化検証 |
+| Exercise 4 | Lesson 4 | 検証用ソケットを使った `mock_driver_service` 到達確認 |

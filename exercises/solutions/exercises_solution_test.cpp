@@ -5,88 +5,81 @@
 #include <cstdint>
 #include <string>
 
-#include "cli_utils.h"
 #include "tcp_utils.h"
 
 namespace {
 
 using vts_common::BoundSocket;
-using vts_common::CliResult;
 using vts_common::CloseFd;
 using vts_common::CreateTcpServer;
 using vts_common::EnvOrDefault;
 using vts_common::EnvOrDefaultPort;
 using vts_common::RecvLine;
 using vts_common::RequestLine;
-using vts_common::RunCliBinary;
 
 // ============================================================================
 // Exercise 1 解答例
 // ============================================================================
-TEST(Exercise1SolutionVtsTest, VerifiesCalcCliBehavior) {
-  const CliResult area_res = RunCliBinary(CALC_CLI_BIN, {"circle_area", "3"});
-  ASSERT_EQ(area_res.exit_code, 0);
-  EXPECT_NEAR(std::stod(area_res.stdout_text), 28.27433, 1e-4);
+TEST(Exercise1SolutionBridgeBasicsTest, VerifiesBasicResponses) {
+  const std::string host = EnvOrDefault("VTS_BRIDGE_HOST", "127.0.0.1");
+  const auto port = EnvOrDefaultPort("VTS_BRIDGE_PORT", 9001);
 
-  const CliResult div_zero = RunCliBinary(CALC_CLI_BIN, {"divide", "5", "0"});
-  EXPECT_NE(div_zero.exit_code, 0);
+  EXPECT_EQ(RequestLine(host, port, "PING"), "PONG");
+  EXPECT_EQ(RequestLine(host, port, "SET_SPEED:400"), "OK SET_SPEED 400");
+  EXPECT_EQ(RequestLine(host, port, "SET_SPEED:-5"), "ERR INVALID_COMMAND");
 }
 
 // ============================================================================
 // Exercise 2 解答例
 // ============================================================================
-class Exercise2SolutionAccountServiceTest : public ::testing::Test {
+class Exercise2SolutionBridgeFixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    host_ = EnvOrDefault("VTS_ACCOUNT_HOST", "127.0.0.1");
-    port_ = EnvOrDefaultPort("VTS_ACCOUNT_PORT", 9004);
-    ASSERT_EQ(RequestLine(host_, port_, "RESET"), "OK");
-    ASSERT_EQ(RequestLine(host_, port_, "CREATE Sender 1000"), "OK");
-    ASSERT_EQ(RequestLine(host_, port_, "CREATE Receiver 200"), "OK");
+    bridge_host_ = EnvOrDefault("VTS_BRIDGE_HOST", "127.0.0.1");
+    bridge_port_ = EnvOrDefaultPort("VTS_BRIDGE_PORT", 9001);
+    ctrl_host_ = EnvOrDefault("VTS_DRIVER_CTRL_HOST", "127.0.0.1");
+    ctrl_port_ = EnvOrDefaultPort("VTS_DRIVER_CTRL_PORT", 9003);
+
+    ASSERT_EQ(RequestLine(ctrl_host_, ctrl_port_, "RESET"), "OK");
+    ASSERT_EQ(RequestLine(bridge_host_, bridge_port_, "RESET"), "OK");
   }
 
-  void TearDown() override {
-    try {
-      RequestLine(host_, port_, "RESET");
-    } catch (...) {
-    }
+  std::string SendBridge(const std::string& cmd) const {
+    return RequestLine(bridge_host_, bridge_port_, cmd);
   }
 
-  std::string Send(const std::string& cmd) const {
-    return RequestLine(host_, port_, cmd);
-  }
-
-  std::string host_;
-  std::uint16_t port_ = 9004;
+  std::string bridge_host_;
+  std::uint16_t bridge_port_ = 9001;
+  std::string ctrl_host_;
+  std::uint16_t ctrl_port_ = 9003;
 };
 
-TEST_F(Exercise2SolutionAccountServiceTest, RejectsSelfTransfer) {
-  EXPECT_EQ(Send("TRANSFER Sender Sender 100"), "ERR INVALID_ARGUMENTS");
-  EXPECT_EQ(Send("BALANCE Sender"), "BALANCE 1000");
+TEST_F(Exercise2SolutionBridgeFixtureTest, StartsAtZeroSpeed) {
+  EXPECT_EQ(SendBridge("GET_SPEED"), "SPEED 0");
 }
 
-TEST_F(Exercise2SolutionAccountServiceTest, DoesNotDeductWhenDestinationIsFrozen) {
-  EXPECT_EQ(Send("FREEZE Receiver"), "OK");
-  EXPECT_EQ(Send("TRANSFER Sender Receiver 300"), "ERR ACCOUNT_FROZEN");
-  EXPECT_EQ(Send("BALANCE Sender"), "BALANCE 1000");
-  EXPECT_EQ(Send("BALANCE Receiver"), "BALANCE 200");
+TEST_F(Exercise2SolutionBridgeFixtureTest, UpdatesSpeedTo1800) {
+  EXPECT_EQ(SendBridge("SET_SPEED:1800"), "OK SET_SPEED 1800");
+  EXPECT_EQ(SendBridge("GET_SPEED"), "SPEED 1800");
 }
 
 // ============================================================================
 // Exercise 3 解答例
 // ============================================================================
-class Exercise3SolutionStrongPasswordVtsTest : public ::testing::TestWithParam<std::string> {};
+class Exercise3SolutionValidSpeedsTest : public ::testing::TestWithParam<int> {};
 
-TEST_P(Exercise3SolutionStrongPasswordVtsTest, AcceptsStrongPassword) {
-  const CliResult res = RunCliBinary(CALC_CLI_BIN, {"strong_password", GetParam()});
-  ASSERT_EQ(res.exit_code, 0);
-  EXPECT_EQ(res.stdout_text, "STRONG");
+TEST_P(Exercise3SolutionValidSpeedsTest, AcceptsValidSpeeds) {
+  const std::string host = EnvOrDefault("VTS_BRIDGE_HOST", "127.0.0.1");
+  const auto port = EnvOrDefaultPort("VTS_BRIDGE_PORT", 9001);
+  const std::string speed = std::to_string(GetParam());
+
+  EXPECT_EQ(RequestLine(host, port, "SET_SPEED:" + speed), "OK SET_SPEED " + speed);
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    ValidPasswords,
-    Exercise3SolutionStrongPasswordVtsTest,
-    ::testing::Values("Abcdef12", "Passw0rd!", "Z9aBcDeF", "LongSecure2026"));
+    ValidSpeeds,
+    Exercise3SolutionValidSpeedsTest,
+    ::testing::Values(0, 500, 1500, 3000));
 
 // ============================================================================
 // Exercise 4 解答例
@@ -100,6 +93,7 @@ TEST(Exercise4SolutionServiceMockVtsTest, CapturesDriverReportFromBridgeService)
 
   BoundSocket report_server = CreateTcpServer(0, report_host != "127.0.0.1");
   ASSERT_EQ(RequestLine(ctrl_host, ctrl_port, "RESET"), "OK");
+  ASSERT_EQ(RequestLine(bridge_host, bridge_port, "RESET"), "OK");
   ASSERT_EQ(
       RequestLine(ctrl_host, ctrl_port,
                   "SET_REPORT_TARGET " + report_host + " " + std::to_string(report_server.port)),

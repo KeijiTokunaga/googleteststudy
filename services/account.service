@@ -1,0 +1,13 @@
+[Unit]
+Description=GoogleTest Tutorial Bank Account Service
+After=network.target
+
+[Service]
+Type=simple
+Environment="ACCOUNT_LISTEN_PORT=9004"
+ExecStart=/usr/local/bin/account_service --listen-port ${ACCOUNT_LISTEN_PORT}
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

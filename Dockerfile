@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ==============================================================================
-# Stage 1 (builder): ビルド道具を揃えて、本番アプリと全テストをコンパイルする
+# Stage 1 (builder): ビルド道具を揃えて、独立ターゲット群と VTS テスト群をコンパイル
 # ==============================================================================
 FROM debian:bookworm-slim AS builder
 
@@ -14,9 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY CMakeLists.txt ./
-COPY app/ app/
-COPY multiprocess/ multiprocess/
-COPY src/ src/
+COPY common/ common/
+COPY targets/ targets/
+COPY services/ services/
+COPY scripts/ scripts/
 COPY tests/ tests/
 COPY exercises/ exercises/
 
@@ -24,21 +25,23 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
  && cmake --build build -j
 
 # ==============================================================================
-# Stage 2 (test): コンテナ内で全テストを実行する (合格しないと次ステージへ進めない)
+# Stage 2 (test): 常駐サービスを起動しながら全 VTS テストを実行する
 # ==============================================================================
 FROM builder AS test
 
 RUN ctest --test-dir build --output-on-failure
 
-# `container build --target test` で作ったイメージを `container run` したときの既定動作
 CMD ["ctest", "--test-dir", "build", "--output-on-failure"]
 
 # ==============================================================================
-# Stage 3 (runtime): テスト合格済みの本番アプリだけを載せた超軽量イメージ
-#   - コンパイラ (g++/cmake) や GoogleTest / tests/ は一切含まれない
+# Stage 3 (runtime): テスト合格済みの本番ターゲットバイナリだけを載せた超軽量イメージ
+#   - コンパイラ・GoogleTest・VTS テスト・モックサービスは一切含まれない
 # ==============================================================================
 FROM debian:bookworm-slim AS runtime
 
-COPY --from=test /app/build/tutorial_app /usr/local/bin/tutorial_app
+COPY --from=test /app/build/calc_cli_app /usr/local/bin/calc_cli_app
+COPY --from=test /app/build/account_service /usr/local/bin/account_service
+COPY --from=test /app/build/device_bridge_service /usr/local/bin/device_bridge_service
 
-ENTRYPOINT ["/usr/local/bin/tutorial_app"]
+ENTRYPOINT ["/usr/local/bin/calc_cli_app"]
+CMD ["receipt", "Matcha", "520"]

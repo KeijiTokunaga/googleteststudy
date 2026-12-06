@@ -1,10 +1,14 @@
-# GoogleTest / GoogleMock ハンズオンチュートリアル
+# GoogleTest 実践チュートリアル（完全独立バイナリ・サービス VTS 構成）
 
-C++ の標準的な単体テストフレームワークである **GoogleTest (gtest)** とモックライブラリ **GoogleMock (gmock)** を、実際にビルドして動かしながら段階的に学ぶためのチュートリアルです。
+このリポジトリは、テスト対象をすべて **独立した実行ファイル（CLI / 常駐サービス）** としてビルドし、GoogleTest を **外部の検証テストスイート（VTS）** として接続してテストする実践チュートリアルです。
+
+- **テスト対象側 (`targets/`)**: ライブラリ (`lib`) にはせず、それぞれ単独で動く実行ファイルとしてビルド（GoogleTest 非依存）。
+- **テスト側 (`tests/`)**: `GTest::gtest_main` だけを使い、CLI 呼び出しや TCP ソケット通信（プロセス間通信）で対象バイナリを検証。
+- **サービス管理 (`services/`, `scripts/`)**: `systemd` 用 `.service` ファイルと、ローカル / コンテナ / CTest で自動起動・停止できるスクリプトを用意。
 
 ## 前提環境
 
-- C++17 対応コンパイラ (`clang++`, `g++`, MSVC など)
+- C++17 対応コンパイラ (`clang++`, `g++`)
 - CMake 3.16 以上
 - インターネット接続（初回ビルド時に CMake の `FetchContent` が GoogleTest `v1.17.0` を自動取得します）
 
@@ -14,60 +18,49 @@ C++ の標準的な単体テストフレームワークである **GoogleTest (g
 # 1. CMake の構成 (初回のみ GoogleTest を自動取得します)
 cmake -S . -B build
 
-# 2. 全テストターゲットをビルド
+# 2. 全ターゲットバイナリと VTS テストをビルド
 cmake --build build -j
 
-# 3. CTest で全テストを一括実行
+# 3. CTest で全サービス自動起動 -> 全 VTS 実行 -> サービス停止
 ctest --test-dir build --output-on-failure
 ```
 
-特定のレッスンだけを実行したい場合は、生成されたバイナリを直接叩けます。
+特定のレッスンだけを実行したい場合は、`./scripts/run_vts.sh` を使います（サービス起動・テスト・停止を自動でまとめて実行します）。
 
 ```bash
-./build/lesson01_basics
-./build/lesson02_fixtures
-./build/lesson03_parameterized_and_typed
-./build/lesson04_mocking_gmock
-./build/lesson05_advanced_techniques
-./build/lesson07_socket_driver
-./multiprocess/run_services_test.sh   # Lesson 8 (サービス起動 + VTS + 停止)
+./build/vts01_basics                       # CLI バイナリ単体なのでそのまま実行可
+./scripts/run_vts.sh vts02_fixtures        # 常駐サービスを起動して実行
+./scripts/run_vts.sh vts03_parameterized
+./scripts/run_vts.sh vts04_service_mock
+./scripts/run_vts.sh vts05_advanced
 ```
 
 ## カリキュラム
 
-各レッスンは「解説ドキュメント (`docs/`)」「テスト対象コード (`src/`)」「実行可能なテストコード (`tests/`)」が対応しています。上から順に読むのがおすすめです。
-
-| Lesson | テーマ | 解説 | テストコード | 対象コード |
+| Lesson | テーマ | 解説 | VTS テスト | 対象バイナリ |
 |---|---|---|---|---|
 | 0 | **この環境の動かし方 (ステップ・バイ・ステップ)** | [docs/00_getting_started.md](docs/00_getting_started.md) | — | — |
-| 1 | 基本と各種アサーション (`TEST`, `EXPECT_*`, `ASSERT_*`) | [docs/01_basics.md](docs/01_basics.md) | [tests/01_basics_test.cpp](tests/01_basics_test.cpp) | [src/calculator.h](src/calculator.h) |
-| 2 | テストフィクスチャ (`TEST_F`, `SetUp` / `TearDown`) | [docs/02_fixtures.md](docs/02_fixtures.md) | [tests/02_fixtures_test.cpp](tests/02_fixtures_test.cpp) | [src/bank_account.h](src/bank_account.h) |
-| 3 | パラメータ化テスト & 型テスト (`TEST_P`, `TYPED_TEST`) | [docs/03_parameterized_and_typed.md](docs/03_parameterized_and_typed.md) | [tests/03_parameterized_and_typed_test.cpp](tests/03_parameterized_and_typed_test.cpp) | [src/validator.h](src/validator.h), [src/ring_buffer.h](src/ring_buffer.h) |
-| 4 | GoogleMock (`MOCK_METHOD`, `EXPECT_CALL`, Matchers, Actions) | [docs/04_mocking_gmock.md](docs/04_mocking_gmock.md) | [tests/04_mocking_gmock_test.cpp](tests/04_mocking_gmock_test.cpp) | [src/order_service.h](src/order_service.h) |
-| 5 | 実践テクニック (カスタムマッチャー, `SCOPED_TRACE`, Death Test, CLI) | [docs/05_advanced_techniques.md](docs/05_advanced_techniques.md) | [tests/05_advanced_techniques_test.cpp](tests/05_advanced_techniques_test.cpp) | [src/calculator.h](src/calculator.h) |
-| 6 | Apple Container 連携 (マルチステージビルドでテスト合格品のみ製品化) | [docs/06_apple_container.md](docs/06_apple_container.md) | [Dockerfile](Dockerfile) | [app/main.cpp](app/main.cpp) |
-| 7 | 上位ソケット通信 × 下位デバイスドライバモック (非同期・`promise`/`future`) | [docs/07_socket_and_driver.md](docs/07_socket_and_driver.md) | [tests/07_socket_driver_test.cpp](tests/07_socket_driver_test.cpp) | [src/device_bridge.h](src/device_bridge.h) |
-| 8 | サービス連携テスト (`systemd` `.service` + `VTS` + `target` + `mock`) | [docs/08_multiprocess_vts.md](docs/08_multiprocess_vts.md) | [tests/08_multiprocess_vts_test.cpp](tests/08_multiprocess_vts_test.cpp) | [multiprocess/services/target-app.service](multiprocess/services/target-app.service) |
+| 1 | 基本とアサーション (`TEST`, `EXPECT_*`, `ASSERT_*`) | [docs/01_basics.md](docs/01_basics.md) | [tests/01_basics_vts_test.cpp](tests/01_basics_vts_test.cpp) | [targets/calc_cli_app.cpp](targets/calc_cli_app.cpp) |
+| 2 | フィクスチャ (`TEST_F` によるサービス状態初期化) | [docs/02_fixtures.md](docs/02_fixtures.md) | [tests/02_fixtures_vts_test.cpp](tests/02_fixtures_vts_test.cpp) | [targets/account_service.cpp](targets/account_service.cpp) |
+| 3 | 値パラメータ化テスト (`TEST_P`, `PrintTo`) | [docs/03_parameterized.md](docs/03_parameterized.md) | [tests/03_parameterized_vts_test.cpp](tests/03_parameterized_vts_test.cpp) | `calc_cli_app` / `device_bridge_service` |
+| 4 | 3 サービス連携 & モックサービス (`VTS` → `Bridge` → `MockDriver`) | [docs/04_service_mock.md](docs/04_service_mock.md) | [tests/04_service_mock_vts_test.cpp](tests/04_service_mock_vts_test.cpp) | [targets/device_bridge_service.cpp](targets/device_bridge_service.cpp), [targets/mock_driver_service.cpp](targets/mock_driver_service.cpp) |
+| 5 | 実践テクニック (`AssertionResult`, `SCOPED_TRACE`, `EXPECT_DEATH`, CLI) | [docs/05_advanced_techniques.md](docs/05_advanced_techniques.md) | [tests/05_advanced_vts_test.cpp](tests/05_advanced_vts_test.cpp) | `calc_cli_app` / `account_service` |
+| 6 | Apple Container & `systemd` サービス連携 | [docs/06_apple_container.md](docs/06_apple_container.md) | [Dockerfile](Dockerfile) | [services/](services) |
 | 演習 | ハンズオン演習 & 解答例 | [exercises/README.md](exercises/README.md) | [exercises/exercises_test.cpp](exercises/exercises_test.cpp) | 全体 |
 
 ## よく使う実行オプション (チートシート)
 
-GoogleTest のテストバイナリには便利な CLI オプションが標準搭載されています。
-
 ```bash
-# テスト一覧を表示するだけ (実行しない)
-./build/lesson03_parameterized_and_typed --gtest_list_tests
+# テスト一覧を表示するだけ
+./build/vts03_parameterized --gtest_list_tests
 
-# パターンに一致するテストだけ実行 (* や - で除外も可)
-./build/lesson01_basics --gtest_filter="*Exception*"
-./build/lesson01_basics --gtest_filter="*:-*String*"
+# パターンに一致するテストだけ実行
+./build/vts01_basics --gtest_filter="*Invalid*"
+./scripts/run_vts.sh vts04_service_mock --gtest_filter="*Failure*"
 
-# テストの実行順をランダムにして依存関係バグ (フレーキーテスト) を検出
-./build/lesson02_fixtures --gtest_shuffle --gtest_repeat=5
+# 順序シャッフル + 繰り返し実行で順序依存バグを検出
+./scripts/run_vts.sh vts02_fixtures --gtest_shuffle --gtest_repeat=3
 
-# 失敗した瞬間に中断する
-./build/lesson04_mocking_gmock --gtest_break_on_failure
-
-# JUnit 互換 XML レポートを出力 (CI 連携用)
-./build/lesson05_advanced_techniques --gtest_output=xml:build/report.xml
+# XML レポート出力
+./scripts/run_vts.sh vts05_advanced --gtest_output=xml:build/report.xml
 ```

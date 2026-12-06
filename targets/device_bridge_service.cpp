@@ -2,13 +2,12 @@
 
 #include <csignal>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 
-// 常駐サービス (プロセス2): target_app_proc
+// 常駐サービス: device_bridge_service (GoogleTest 非依存)
 // - listen_port (既定 9001): 上位 (VTS) からの要求を待ち受ける
 // - driver_host:driver_port (既定 127.0.0.1:9002): 下位ドライバへ要求を転送する
 namespace {
@@ -24,19 +23,6 @@ void HandleSignal(int /*sig*/) {
   g_running = 0;
 }
 
-std::string EnvOrDefault(const char* name, const std::string& fallback) {
-  const char* val = std::getenv(name);
-  return (val != nullptr && *val != '\0') ? std::string(val) : fallback;
-}
-
-std::uint16_t EnvOrDefaultPort(const char* name, std::uint16_t fallback) {
-  const char* val = std::getenv(name);
-  if (val == nullptr || *val == '\0') {
-    return fallback;
-  }
-  return static_cast<std::uint16_t>(std::stoi(val));
-}
-
 struct ServiceConfig {
   std::uint16_t listen_port = kDefaultListenPort;
   std::string driver_host = "127.0.0.1";
@@ -46,9 +32,9 @@ struct ServiceConfig {
 
 ServiceConfig ParseArgs(int argc, char** argv) {
   ServiceConfig cfg;
-  cfg.listen_port = EnvOrDefaultPort("TARGET_LISTEN_PORT", kDefaultListenPort);
-  cfg.driver_host = EnvOrDefault("TARGET_DRIVER_HOST", "127.0.0.1");
-  cfg.driver_port = EnvOrDefaultPort("TARGET_DRIVER_PORT", kDefaultDriverPort);
+  cfg.listen_port = vts_common::EnvOrDefaultPort("BRIDGE_LISTEN_PORT", kDefaultListenPort);
+  cfg.driver_host = vts_common::EnvOrDefault("BRIDGE_DRIVER_HOST", "127.0.0.1");
+  cfg.driver_port = vts_common::EnvOrDefaultPort("BRIDGE_DRIVER_PORT", kDefaultDriverPort);
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -92,11 +78,11 @@ std::string ProcessCommand(const std::string& line, const ServiceConfig& cfg) {
     return "ERR INVALID_COMMAND";
   }
 
-  int driver_fd = multiprocess_demo::ConnectTcp(cfg.driver_host, cfg.driver_port, 2);
-  multiprocess_demo::SendLine(driver_fd, "EXEC SET_SPEED " + std::to_string(speed));
+  int driver_fd = vts_common::ConnectTcp(cfg.driver_host, cfg.driver_port, 2);
+  vts_common::SendLine(driver_fd, "EXEC SET_SPEED " + std::to_string(speed));
   std::string driver_reply;
-  const bool got_reply = multiprocess_demo::RecvLine(driver_fd, driver_reply, 2000);
-  multiprocess_demo::CloseFd(driver_fd);
+  const bool got_reply = vts_common::RecvLine(driver_fd, driver_reply, 2000);
+  vts_common::CloseFd(driver_fd);
 
   if (!got_reply || driver_reply != "OK") {
     return "ERR DRIVER_FAILED";
@@ -111,9 +97,9 @@ int main(int argc, char** argv) {
   std::signal(SIGINT, HandleSignal);
 
   const ServiceConfig cfg = ParseArgs(argc, argv);
-  auto server = multiprocess_demo::CreateLoopbackServer(cfg.listen_port, cfg.bind_any);
+  auto server = vts_common::CreateTcpServer(cfg.listen_port, cfg.bind_any);
 
-  std::cout << "target_app_proc listening: port=" << server.port
+  std::cout << "device_bridge_service listening: port=" << server.port
             << " driver=" << cfg.driver_host << ":" << cfg.driver_port << '\n'
             << std::flush;
 
@@ -131,14 +117,14 @@ int main(int argc, char** argv) {
     }
 
     std::string line;
-    while (multiprocess_demo::RecvLineInterruptible(client_fd, line, g_running)) {
+    while (vts_common::RecvLineInterruptible(client_fd, line, g_running)) {
       const std::string reply = ProcessCommand(line, cfg);
-      multiprocess_demo::SendLine(client_fd, reply);
+      vts_common::SendLine(client_fd, reply);
     }
 
-    multiprocess_demo::CloseFd(client_fd);
+    vts_common::CloseFd(client_fd);
   }
 
-  multiprocess_demo::CloseFd(server.fd);
+  vts_common::CloseFd(server.fd);
   return 0;
 }

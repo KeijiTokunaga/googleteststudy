@@ -1,0 +1,16 @@
+[Unit]
+Description=GoogleTest Tutorial Device Bridge Service
+After=network.target mock-driver.service
+Requires=mock-driver.service
+
+[Service]
+Type=simple
+Environment="BRIDGE_LISTEN_PORT=9001"
+Environment="BRIDGE_DRIVER_HOST=127.0.0.1"
+Environment="BRIDGE_DRIVER_PORT=9002"
+ExecStart=/usr/local/bin/device_bridge_service --listen-port ${BRIDGE_LISTEN_PORT} --driver-host ${BRIDGE_DRIVER_HOST} --driver-port ${BRIDGE_DRIVER_PORT}
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -29,6 +29,8 @@ ctest --test-dir build --output-on-failure
 ./build/lesson03_parameterized_and_typed
 ./build/lesson04_mocking_gmock
 ./build/lesson05_advanced_techniques
+./build/lesson07_socket_driver
+./multiprocess/run_services_test.sh   # Lesson 8 (サービス起動 + VTS + 停止)
 ```
 
 ## カリキュラム
@@ -44,6 +46,8 @@ ctest --test-dir build --output-on-failure
 | 4 | GoogleMock (`MOCK_METHOD`, `EXPECT_CALL`, Matchers, Actions) | [docs/04_mocking_gmock.md](docs/04_mocking_gmock.md) | [tests/04_mocking_gmock_test.cpp](tests/04_mocking_gmock_test.cpp) | [src/order_service.h](src/order_service.h) |
 | 5 | 実践テクニック (カスタムマッチャー, `SCOPED_TRACE`, Death Test, CLI) | [docs/05_advanced_techniques.md](docs/05_advanced_techniques.md) | [tests/05_advanced_techniques_test.cpp](tests/05_advanced_techniques_test.cpp) | [src/calculator.h](src/calculator.h) |
 | 6 | Apple Container 連携 (マルチステージビルドでテスト合格品のみ製品化) | [docs/06_apple_container.md](docs/06_apple_container.md) | [Dockerfile](Dockerfile) | [app/main.cpp](app/main.cpp) |
+| 7 | 上位ソケット通信 × 下位デバイスドライバモック (非同期・`promise`/`future`) | [docs/07_socket_and_driver.md](docs/07_socket_and_driver.md) | [tests/07_socket_driver_test.cpp](tests/07_socket_driver_test.cpp) | [src/device_bridge.h](src/device_bridge.h) |
+| 8 | サービス連携テスト (`systemd` `.service` + `VTS` + `target` + `mock`) | [docs/08_multiprocess_vts.md](docs/08_multiprocess_vts.md) | [tests/08_multiprocess_vts_test.cpp](tests/08_multiprocess_vts_test.cpp) | [multiprocess/services/target-app.service](multiprocess/services/target-app.service) |
 | 演習 | ハンズオン演習 & 解答例 | [exercises/README.md](exercises/README.md) | [exercises/exercises_test.cpp](exercises/exercises_test.cpp) | 全体 |
 
 ## よく使う実行オプション (チートシート)

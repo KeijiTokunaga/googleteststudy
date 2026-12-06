@@ -17,14 +17,18 @@ FetchContent_Declare(
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
+find_package(Threads REQUIRED)
+
 # チュートリアルでテスト対象となるサンプルコード群
 add_library(tutorial_lib
   src/calculator.cpp
   src/bank_account.cpp
   src/validator.cpp
   src/order_service.cpp
+  src/device_bridge.cpp
 )
 target_include_directories(tutorial_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tutorial_lib PUBLIC Threads::Threads)
 if(MSVC)
   target_compile_options(tutorial_lib PRIVATE /W4)
 else()
@@ -66,6 +70,43 @@ add_tutorial_test(lesson02_fixtures                tests/02_fixtures_test.cpp)
 add_tutorial_test(lesson03_parameterized_and_typed tests/03_parameterized_and_typed_test.cpp)
 add_tutorial_test(lesson04_mocking_gmock           tests/04_mocking_gmock_test.cpp)
 add_tutorial_test(lesson05_advanced_techniques     tests/05_advanced_techniques_test.cpp)
+add_tutorial_test(lesson07_socket_driver           tests/07_socket_driver_test.cpp)
+
+# Lesson 8: サービス連携 (mock_driver_app / target_app_proc を常駐起動 + lesson08_vts_runner)
+add_executable(mock_driver_app multiprocess/mock_driver_app.cpp)
+add_executable(target_app_proc multiprocess/target_app_proc.cpp)
+if(NOT MSVC)
+  target_compile_options(mock_driver_app PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(target_app_proc PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(lesson08_vts_runner tests/08_multiprocess_vts_test.cpp)
+target_include_directories(lesson08_vts_runner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/multiprocess)
+target_link_libraries(lesson08_vts_runner PRIVATE tutorial_lib GTest::gmock_main)
+if(MSVC)
+  target_compile_options(lesson08_vts_runner PRIVATE /W4)
+else()
+  target_compile_options(lesson08_vts_runner PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_dependencies(lesson08_vts_runner mock_driver_app target_app_proc)
+
+# CTest 実行時は事前にサービスを起動し、テスト完了後に停止する
+add_test(
+  NAME vts_services_setup
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/multiprocess/service_ctl.sh start ${CMAKE_CURRENT_BINARY_DIR}
+)
+add_test(
+  NAME vts_services_cleanup
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/multiprocess/service_ctl.sh stop ${CMAKE_CURRENT_BINARY_DIR}
+)
+set_tests_properties(vts_services_setup PROPERTIES FIXTURES_SETUP VtsServices)
+set_tests_properties(vts_services_cleanup PROPERTIES FIXTURES_CLEANUP VtsServices)
+
+gtest_discover_tests(lesson08_vts_runner
+  PROPERTIES
+    FIXTURES_REQUIRED "VtsServices"
+    RESOURCE_LOCK "VtsServicePorts"
+)
 
 # 演習問題と解答例
 add_tutorial_test(exercises                        exercises/exercises_test.cpp)

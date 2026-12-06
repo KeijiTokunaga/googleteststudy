@@ -37,6 +37,7 @@ ctest --test-dir build --output-on-failure
 
 | Lesson | テーマ | 解説 | テストコード | 対象コード |
 |---|---|---|---|---|
+| 0 | **この環境の動かし方 (ステップ・バイ・ステップ)** | [docs/00_getting_started.md](docs/00_getting_started.md) | — | — |
 | 1 | 基本と各種アサーション (`TEST`, `EXPECT_*`, `ASSERT_*`) | [docs/01_basics.md](docs/01_basics.md) | [tests/01_basics_test.cpp](tests/01_basics_test.cpp) | [src/calculator.h](src/calculator.h) |
 | 2 | テストフィクスチャ (`TEST_F`, `SetUp` / `TearDown`) | [docs/02_fixtures.md](docs/02_fixtures.md) | [tests/02_fixtures_test.cpp](tests/02_fixtures_test.cpp) | [src/bank_account.h](src/bank_account.h) |
 | 3 | パラメータ化テスト & 型テスト (`TEST_P`, `TYPED_TEST`) | [docs/03_parameterized_and_typed.md](docs/03_parameterized_and_typed.md) | [tests/03_parameterized_and_typed_test.cpp](tests/03_parameterized_and_typed_test.cpp) | [src/validator.h](src/validator.h), [src/ring_buffer.h](src/ring_buffer.h) |

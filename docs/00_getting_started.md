@@ -1,6 +1,6 @@
 # Step 0: この環境の動かし方（ステップ・バイ・ステップガイド）
 
-このガイドでは、リポジトリを手元に用意してから **「ビルド → アプリ実行 → テスト実行 → 演習 → Docker 実行」** までを、順番通りに体験できるよう手順化しています。
+このガイドでは、リポジトリを手元に用意してから **「ビルド → アプリ実行 → テスト実行 → 演習 → Apple Container 実行」** までを、順番通りに体験できるよう手順化しています。
 
 ---
 
@@ -16,12 +16,13 @@ clang++ --version   # Linux の場合は g++ --version でも可
 ```
 - CMake `3.16` 以上、C++17 対応コンパイラ、インターネット接続（初回のみ GoogleTest を自動取得するため）が必要です。
 
-### ルート B: Docker だけで動かす場合
+### ルート B: Apple Container（`container` CLI）で動かす場合
 ```bash
-docker --version
-docker info >/dev/null && echo "Docker OK"
+container --version
+container system start --enable-kernel-install
 ```
-- `Docker OK` と出れば、手元に CMake や C++ コンパイラがなくても Step 9 の手順だけで動かせます。
+- `container` が未導入の場合は `brew install container` でインストールできます（Apple Silicon + macOS 26 以降）。
+- セットアップできたら、手元に CMake や C++ コンパイラがなくても Step 10 の手順だけで動かせます。
 
 ---
 
@@ -148,21 +149,21 @@ ctest --test-dir build --output-on-failure
 
 ---
 
-## Step 10: Docker でも動かしてみる（環境を汚さず Linux で検証）
+## Step 10: Apple Container でも動かしてみる（環境を汚さず Linux で検証）
 
-手元の環境の違いに左右されず、Linux コンテナ内でテストと本番イメージ作成を行う手順です（詳しくは [docs/06_docker_integration.md](06_docker_integration.md) を参照）。
+手元の環境の違いに左右されず、Apple Container の軽量 Linux VM 内でテストと本番イメージ作成を行う手順です（詳しくは [docs/06_apple_container.md](06_apple_container.md) を参照）。
 
 ```bash
 # 1. コンテナ内で全テストをビルド＆実行するイメージを作る
-docker build --target test -t gtest-tutorial-test .
-docker run --rm gtest-tutorial-test
+container build --cpus 4 --memory 4g --target test -t gtest-tutorial-test .
+container run --rm gtest-tutorial-test
 
 # 2. テストに合格した本番アプリだけを載せた軽量イメージを作って動かす
-docker build -t gtest-tutorial-app .
-docker run --rm gtest-tutorial-app
+container build --cpus 4 --memory 4g -t gtest-tutorial-app .
+container run --rm gtest-tutorial-app
 
 # 3. テスト入りイメージと本番イメージのサイズ差を見る
-docker images 'gtest-tutorial-*'
+container image ls --verbose
 ```
 
 ---

@@ -29,7 +29,7 @@ FROM builder AS test
 
 RUN ctest --test-dir build --output-on-failure
 
-# `docker build --target test` で作ったイメージを `docker run` したときの既定動作
+# `container build --target test` で作ったイメージを `container run` したときの既定動作
 CMD ["ctest", "--test-dir", "build", "--output-on-failure"]
 
 # ==============================================================================

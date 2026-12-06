@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY CMakeLists.txt ./
 COPY app/ app/
+COPY multiprocess/ multiprocess/
 COPY src/ src/
 COPY tests/ tests/
 COPY exercises/ exercises/
